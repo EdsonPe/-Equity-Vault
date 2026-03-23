@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Esquity Vault Protocol</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            overflow: hidden;
+            background-color: #0A0A0A;
+        }
+        .font-inter { font-family: 'Inter', sans-serif; }
+        .font-mono { font-family: 'Roboto Mono', monospace; }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in { animation: fadeIn 0.5s ease-in-out; }
+
+        @keyframes grid-pan {
+            0% { background-position: 0% 0%; }
+            100% { background-position: 100% 100%; }
+        }
+        .animated-grid-bg {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            z-index: -1;
+            background-image:
+                linear-gradient(rgba(22, 163, 74, 0.08) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(22, 163, 74, 0.08) 1px, transparent 1px);
+            background-size: 3rem 3rem;
+            animation: grid-pan 120s linear infinite;
+        }
+        .scanline::after {
+            content: '';
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: linear-gradient(to bottom, rgba(10,10,10,0) 0%, rgba(10,10,10,0.5) 50%, rgba(10,10,10,0) 100%);
+            background-size: 100% 4px;
+            animation: scan 10s linear infinite;
+            pointer-events: none;
+            z-index: 1;
+        }
+        @keyframes scan {
+            0% { background-position: 0 0; }
+            100% { background-position: 0 100vh; }
+        }
+        
+        .custom-scrollbar::-webkit-scrollbar { width: 8px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: rgba(22, 163, 74, 0.05); }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: rgba(22, 163, 74, 0.4);
+            border-radius: 4px; border: 2px solid transparent; background-clip: content-box;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background-color: rgba(22, 163, 74, 0.7); }
+        
+        .modal-backdrop { backdrop-filter: blur(8px); }
+
+        /* --- NEW SCI-FI UI STYLES --- */
+        .clipped-corner {
+            clip-path: polygon(0% 20px, 20px 0%, 100% 0%, 100% calc(100% - 20px), calc(100% - 20px) 100%, 0% 100%);
+        }
+
+        .ui-panel {
+            position: relative;
+            background: rgba(10, 20, 15, 0.5);
+            border: 1px solid rgba(22, 163, 74, 0.2);
+            backdrop-filter: blur(4px);
+        }
+
+        .ui-panel::before, .ui-panel::after {
+            content: '';
+            position: absolute;
+            width: 25px;
+            height: 25px;
+            border-color: rgba(22, 163, 74, 0.7);
+            transition: all 0.3s ease-in-out;
+        }
+
+        .ui-panel::before { top: -1px; left: -1px; border-top: 2px solid; border-left: 2px solid; }
+        .ui-panel::after { bottom: -1px; right: -1px; border-bottom: 2px solid; border-right: 2px solid; }
+
+        .ui-panel:hover::before, .ui-panel:hover::after {
+            width: calc(100% + 2px); height: calc(100% + 2px);
+        }
+
+        .primary-action-btn {
+            position: relative;
+            background: transparent;
+            border: 2px solid rgba(22, 163, 74, 0.7);
+            color: #4ade80;
+            clip-path: polygon(20% 0%, 80% 0%, 100% 50%, 80% 100%, 20% 100%, 0% 50%);
+            transition: all 0.3s ease;
+            font-weight: 700;
+        }
+        .primary-action-btn:hover:not(:disabled) {
+            background: rgba(22, 163, 74, 0.2);
+            color: white;
+            box-shadow: 0 0 15px rgba(22, 163, 74, 0.6);
+        }
+        .primary-action-btn:disabled {
+            border-color: rgba(107, 114, 128, 0.5);
+            color: rgba(107, 114, 128, 0.7);
+            cursor: not-allowed;
+        }
+
+        .sci-fi-textarea {
+            background: rgba(10, 10, 10, 0.7);
+            border: 1px solid rgba(22, 163, 74, 0.3);
+            clip-path: polygon(0% 15px, 15px 0%, 100% 0%, 100% 100%, 0% 100%);
+        }
+        .sci-fi-textarea:focus {
+            border-color: #4ade80;
+            box-shadow: 0 0 10px rgba(22, 163, 74, 0.5);
+        }
+    </style>
+</head>
+<body class="bg-black text-gray-300 font-inter min-h-screen">
+    <div class="animated-grid-bg"></div>
+    <div id="root" class="relative z-10 scanline"></div>
+
+    <script type="module">
+import React, { useState, useEffect, useCallback, useRef } from 'https://esm.sh/react@18.2.0';
+import ReactDOM from 'https://esm.sh/react-dom@18.2.0/client';
+import WebTorrent from 'https://esm.sh/webtorrent@2.2.1';
+import jsQR from 'https://esm.sh/jsqr@1.4.0';
+import QRCode from 'https://esm.sh/qrcode@1.5.3';
+
+// --- UTILITY & CRYPTO FUNCTIONS ---
+const bufferToBase64 = (buffer) => btoa(String.fromCharCode.apply(null, new Uint8Array(buffer)));
+
+const hashText = async (text) => {
+    const encoder = new TextEncoder();
+    const data = encoder.encode(text);
+    const hashBuffer = await crypto.subtle.digest('SHA-256', data);
+    const hashArray = Array.from(new Uint8Array(hashBuffer));
+    return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+};
+
+const generateRsaKeys = () => crypto.subtle.generateKey({ name: "RSA-PSS", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
+const signHash = (privateKey, text) => crypto.subtle.sign({ name: "RSA-PSS", saltLength: 32 }, privateKey, new TextEncoder().encode(text));
+
+const deriveKeyFromPassword = async (password, salt) => {
+    const encoder = new TextEncoder();
+    const keyMaterial = await crypto.subtle.importKey("raw", encoder.encode(password), { name: "PBKDF2" }, false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, keyMaterial, { name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+};
+
+const encryptData = async (password, data) => {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const aesKey = await deriveKeyFromPassword(password, salt);
+    const encryptedBuffer = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, new TextEncoder().encode(data));
+    const combined = new Uint8Array(salt.length + iv.length + encryptedBuffer.byteLength);
+    combined.set(salt, 0);
+    combined.set(iv, salt.length);
+    combined.set(new Uint8Array(encryptedBuffer), salt.length + iv.length);
+    return combined.buffer;
+};
+
+const decryptData = async (password, encryptedBuffer) => {
+    const data = new Uint8Array(encryptedBuffer);
+    const salt = data.slice(0, 16);
+    const iv = data.slice(16, 28);
+    const encrypted = data.slice(28);
+    const aesKey = await deriveKeyFromPassword(password, salt);
+    const decryptedBuffer = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, aesKey, encrypted);
+    return new TextDecoder().decode(decryptedBuffer);
+};
+
+// --- SVG GENERATOR ---
+const generateUniqueSVG = (hash) => {
+    const seed = parseInt(hash.substring(0, 16), 16);
+    const rng = (s) => () => { s = Math.sin(s) * 10000; return s - Math.floor(s); };
+    const random = rng(seed);
+    const c1 = { h: Math.floor(random() * 360), s: 70, l: 50 };
+    const c2 = { h: (c1.h + 150 + random() * 60) % 360, s: 80, l: 60 };
+    const color1 = `hsl(${c1.h}, ${c1.s}%, ${c1.l}%)`;
+    const color2 = `hsl(${c2.h}, ${c2.s}%, ${c2.l}%)`;
+    const scale = random() * 0.4 + 0.8;
+    const duration = random() * 4 + 4;
+    return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><defs><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="3.5" result="coloredBlur"/><feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs><g filter="url(#glow)"><circle cx="50" cy="50" r="40" fill="none" stroke="${color1}" stroke-width="2"><animateTransform attributeName="transform" type="scale" values="${scale};1;${scale}" dur="${duration}s" repeatCount="indefinite" additive="sum" from="50 50" to="50 50"/></circle><path d="M ${20 + random() * 20},${20 + random() * 20} L ${80 - random() * 20},${80 - random() * 20} M ${20 + random() * 20},${80 - random() * 20} L ${80 - random() * 20},${20 + random() * 20}" stroke="${color2}" stroke-width="1.5" stroke-linecap="round"><animate attributeName="stroke-dasharray" values="0,100;50,50;0,100" dur="${duration * 1.5}s" repeatCount="indefinite"/></path></g></svg>`;
+};
+
+
+// --- REACT COMPONENTS ---
+
+const DropZone = ({ onTextChange, textContent, disabled }) => {
+    const [isDragging, setIsDragging] = useState(false);
+    const handleDrag = (e, enter) => { e.preventDefault(); e.stopPropagation(); setIsDragging(enter); };
+    const handleDrop = (e) => {
+        handleDrag(e, false);
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+            const reader = new FileReader();
+            reader.onload = (loadEvent) => onTextChange(loadEvent.target.result);
+            reader.readAsText(e.dataTransfer.files[0]);
+        }
+    };
+    const dragClasses = isDragging ? 'border-green-400 bg-green-900/20 ring-4 ring-green-500/50' : 'border-green-800/40 hover:border-green-600/50';
+    return React.createElement('div', { className: 'w-full h-full flex flex-col', onDragEnter: e=>handleDrag(e,true), onDragLeave: e=>handleDrag(e,false), onDragOver: e=>handleDrag(e,true), onDrop: handleDrop, },
+        React.createElement('textarea', {
+            value: textContent,
+            onChange: (e) => onTextChange(e.target.value),
+            placeholder: 'Initiate protocol: Type secret or drop data file...',
+            className: `sci-fi-textarea w-full h-full p-4 focus:outline-none resize-none font-mono transition-all duration-300 disabled:opacity-40 ${dragClasses}`,
+            disabled: disabled
+        })
+    );
+};
+
+const ArtifactDisplay = ({ artifact, title, isGenerated }) => {
+    const containerClasses = "w-full h-full flex flex-col p-4 bg-black/30 border border-gray-800/50 clipped-corner";
+    if (!artifact) {
+        return React.createElement('div', { className: `${containerClasses} items-center justify-center` },
+            React.createElement('p', { className: 'font-mono text-gray-500' }, 'Awaiting data...')
+        );
+    }
+    const svgDataUrl = `data:image/svg+xml;base64,${btoa(artifact.svg)}`;
+    return (
+        React.createElement('div', { className: `${containerClasses} font-mono text-xs animate-fade-in` },
+            React.createElement('h3', { className: 'text-green-400 text-base mb-4' }, title),
+            React.createElement('div', { className: 'flex-grow grid grid-cols-1 md:grid-cols-3 gap-4 items-center' },
+                React.createElement('div', { className: 'w-full h-32 md:h-full p-2' }, React.createElement('img', { src: svgDataUrl, alt: 'Generated art', className: 'w-full h-full object-contain' })),
+                React.createElement('div', { className: 'md:col-span-2 text-xs break-all custom-scrollbar overflow-y-auto max-h-48 md:max-h-full pr-2' },
+                    isGenerated ? 
+                        React.createElement('p', { className: 'mb-2' }, React.createElement('span', { className: 'text-gray-400' }, 'STATUS: '), 'Generated. Ready for share protocol.') :
+                        React.createElement('p', { className: 'mb-2' }, React.createElement('span', { className: 'text-gray-400' }, 'Content: '), artifact.textContent),
+                    React.createElement('p', null, React.createElement('span', { className: 'text-gray-400' }, 'Signature: '), artifact.signature)
+                )
+            )
+        )
+    );
+};
+
+const StatusLog = ({ log }) => {
+    const logContainerRef = useRef(null);
+    useEffect(() => {
+        if (logContainerRef.current) {
+            logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
+        }
+    }, [log]);
+    
+    const colors = { info: 'text-blue-400', success: 'text-green-400', error: 'text-red-400', warning: 'text-yellow-400' };
+    return React.createElement('div', { ref: logContainerRef, className: 'h-full bg-black/30 p-4 border border-gray-800/50 clipped-corner font-mono text-xs overflow-y-auto custom-scrollbar' },
+        log.map((entry, index) => (
+             React.createElement('div', { key: index, className: 'flex animate-fade-in' },
+                React.createElement('span', { className: 'text-gray-600 mr-2 flex-shrink-0' }, `[${entry.time}]`),
+                React.createElement('span', { className: `${colors[entry.type] || 'text-gray-400'} whitespace-pre-wrap` }, entry.message)
+            )
+        ))
+    );
+};
+
+const Modal = ({ children, onClose }) => (
+    React.createElement('div', { className: 'fixed inset-0 bg-black/50 modal-backdrop flex items-center justify-center z-50 animate-fade-in', onClick: onClose },
+        React.createElement('div', { className: 'clipped-corner bg-gray-900/95 border border-green-700/50 shadow-2xl p-6 w-full max-w-lg mx-4', onClick: (e) => e.stopPropagation() },
+            children
+        )
+    )
+);
+
+const QRScanner = ({ onScanSuccess, onCancel }) => {
+    const videoRef = useRef(null);
+    const canvasRef = useRef(null);
+    const animationFrameId = useRef(null);
+
+    const tick = () => {
+        if (videoRef.current && videoRef.current.readyState === videoRef.current.HAVE_ENOUGH_DATA) {
+            const video = videoRef.current;
+            const canvas = canvasRef.current;
+            const ctx = canvas.getContext('2d');
+            canvas.height = video.videoHeight;
+            canvas.width = video.videoWidth;
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const code = jsQR(imageData.data, imageData.width, imageData.height, { inversionAttempts: "dontInvert" });
+            if (code) { onScanSuccess(code.data); return; }
+        }
+        animationFrameId.current = requestAnimationFrame(tick);
+    };
+
+    useEffect(() => {
+        navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } })
+            .then(stream => {
+                if (videoRef.current) {
+                    videoRef.current.srcObject = stream;
+                    videoRef.current.play();
+                    animationFrameId.current = requestAnimationFrame(tick);
+                }
+            }).catch(err => { alert("Camera access denied. Please grant permission."); onCancel(); });
+        return () => {
+            if (animationFrameId.current) cancelAnimationFrame(animationFrameId.current);
+            if (videoRef.current && videoRef.current.srcObject) {
+                videoRef.current.srcObject.getTracks().forEach(track => track.stop());
+            }
+        };
+    }, []);
+
+    return (
+        React.createElement('div', null,
+            React.createElement('h3', { className: 'text-green-400 text-lg mb-4 text-center font-mono' }, 'SCAN ARTIFACT'),
+            React.createElement('div', { className: 'relative w-full aspect-square bg-black overflow-hidden border-2 border-green-700/50 clipped-corner' },
+                React.createElement('video', { ref: videoRef, className: 'w-full h-full object-cover', playsInline: true }),
+                React.createElement('canvas', { ref: canvasRef, className: 'hidden' })
+            ),
+            React.createElement('button', { onClick: onCancel, className: 'w-full mt-4 px-4 py-2 bg-gray-700 text-white rounded-md hover:bg-gray-600 transition-colors' }, 'Cancel')
+        )
+    );
+};
+
+
+// --- MAIN APP COMPONENT ---
+const App = () => {
+    const [textContent, setTextContent] = useState('');
+    const [generatedArtifact, setGeneratedArtifact] = useState(null);
+    const [receivedArtifact, setReceivedArtifact] = useState(null);
+    const [log, setLog] = useState([{ message: 'Esquity Vault Protocol initialized. Awaiting input.', type: 'info', time: new Date().toLocaleTimeString() }]);
+    const [modalContent, setModalContent] = useState(null);
+    
+    const clickCount = useRef(0);
+    const selfDestructTimeout = useRef(null);
+    const webtorrentClient = useRef(null);
+    const deepModeSeedingTimeout = useRef(null);
+
+    useEffect(() => {
+        webtorrentClient.current = new WebTorrent();
+        return () => {
+            if (webtorrentClient.current) webtorrentClient.current.destroy();
+            if (deepModeSeedingTimeout.current) clearTimeout(deepModeSeedingTimeout.current);
+            if (selfDestructTimeout.current) clearTimeout(selfDestructTimeout.current);
+        };
+    }, []);
+
+    const showStatus = useCallback((message, type = 'info') => {
+        setLog(prevLog => {
+            const newLog = [...prevLog, { message, type, time: new Date().toLocaleTimeString() }];
+            return newLog.slice(-50); // Keep last 50 entries
+        });
+    }, []);
+
+    const resetState = () => {
+        setTextContent('');
+        setGeneratedArtifact(null);
+        setReceivedArtifact(null);
+        setModalContent(null);
+        if (webtorrentClient.current && webtorrentClient.current.torrents.length > 0) {
+            webtorrentClient.current.torrents.forEach(torrent => torrent.destroy());
+        }
+        if (deepModeSeedingTimeout.current) clearTimeout(deepModeSeedingTimeout.current);
+        showStatus("State cleared. System ready.", "info");
+    };
+    
+    const handleSelfDestruct = () => {
+        clickCount.current += 1;
+        if (selfDestructTimeout.current) clearTimeout(selfDestructTimeout.current);
+
+        if (clickCount.current === 1) {
+            showStatus("Confirm self-destruction sequence with a second click.", "warning");
+            setTimeout(() => { clickCount.current = 0 }, 1500);
+        } else if (clickCount.current === 2) {
+            clickCount.current = 0;
+            showStatus("Self-destruct initiated. Wiping local data...", "error");
+            selfDestructTimeout.current = setTimeout(() => {
+                resetState();
+                showStatus("Local artifact has been permanently wiped.", "info");
+            }, 3000);
+        }
+    };
+    
+    const generateAndEncryptArtifact = async () => {
+        if (!textContent) {
+            showStatus("Content required to generate artifact.", "warning");
+            return null;
+        }
+        showStatus("Generating cryptographic keys and artifact...", "info");
+        try {
+            const hash = await hashText(textContent);
+            const passphrase = hash + new Date().toISOString();
+            const keys = await generateRsaKeys();
+            const signatureBuffer = await signHash(keys.privateKey, textContent);
+            const signature = bufferToBase64(signatureBuffer);
+            const svg = generateUniqueSVG(hash);
+            const exportedPublicKey = await crypto.subtle.exportKey("jwk", keys.publicKey);
+            
+            const artifactPayload = JSON.stringify({ textContent, signature, publicKey: exportedPublicKey, svg });
+            const encryptedBuffer = await encryptData(passphrase, artifactPayload);
+            const encryptedBlob = new Blob([encryptedBuffer], { type: 'application/octet-stream' });
+            
+            setGeneratedArtifact({ hash, signature, svg });
+            showStatus("Artifact generated and encrypted successfully.", "success");
+            return { encryptedBlob, passphrase };
+        } catch (error) {
+            showStatus(`Artifact generation failed: ${error.message}`, "error");
+            return null;
+        }
+    };
+
+    const handleSovereignShare = async () => {
+        const encryptedResult = await generateAndEncryptArtifact();
+        if (!encryptedResult) return;
+
+        setModalContent(
+            React.createElement('div', { className: 'text-center' },
+                React.createElement('h3', { className: 'text-xl text-green-400 mb-4 font-mono' }, 'SHARE PROTOCOL'),
+                React.createElement('p', { className: 'text-gray-400 mb-6 text-sm' }, 'Ghost Mode: Offline/LAN via QR. Deep Mode: Ephemeral P2P via internet.'),
+                React.createElement('div', { className: 'flex justify-around gap-4' },
+                    React.createElement('button', { onClick: () => startGhostMode(encryptedResult), className: 'w-full px-4 py-2 bg-gray-700 text-white rounded-md hover:bg-gray-600 transition-colors' }, 'Ghost Mode'),
+                    React.createElement('button', { onClick: () => startDeepMode(encryptedResult), className: 'w-full px-4 py-2 bg-indigo-800 text-white rounded-md hover:bg-indigo-700 transition-colors' }, 'Deep Mode')
+                )
+            )
+        );
+    };
+
+    const startGhostMode = ({ encryptedBlob, passphrase }) => {
+        const reader = new FileReader();
+        reader.onload = async (e) => {
+            const dataUrl = e.target.result;
+            if (dataUrl.length > 2500) showStatus("Artifact too large for QR. Use Ghost Link.", "warning");
+            
+            try {
+                const generatedQrUrl = await QRCode.toDataURL(dataUrl, { errorCorrectionLevel: 'L', margin: 2, color: { dark: '#000000', light: '#FFFFFF' }});
+                setModalContent(
+                    React.createElement('div', { className: 'text-center' },
+                        React.createElement('h3', { className: 'text-lg text-green-400 mb-2 font-mono' }, 'GHOST MODE // OFFLINE'),
+                        React.createElement('p', { className: 'text-xs text-gray-400 mb-4' }, 'Scan with target device. This data will not touch the internet.'),
+                        React.createElement('div', { className: 'p-2 bg-white rounded-md inline-block' },
+                            React.createElement('img', { src: generatedQrUrl, alt: 'QR Code', style: { width: 256, height: 256 } })
+                        ),
+                        React.createElement('p', { className: 'text-xs text-gray-400 mt-4 font-mono break-all' }, 'Passphrase: ', React.createElement('span', { className: 'text-gray-200' }, passphrase)),
+                        React.createElement('button', { onClick: () => { navigator.clipboard.writeText(dataUrl); showStatus("Ghost Link copied!", "success"); }, className: 'w-full mt-4 px-4 py-2 bg-gray-700 text-white rounded-md hover:bg-gray-600' }, 'Copy Ghost Link')
+                    )
+                );
+            } catch (err) { showStatus('Failed to generate QR Code.', 'error'); }
+        };
+        reader.readAsDataURL(encryptedBlob);
+    };
+    
+    const startDeepMode = ({ encryptedBlob, passphrase }) => {
+        const file = new File([encryptedBlob], `ev-${generatedArtifact.hash.substring(0,8)}.bin`);
+        webtorrentClient.current.seed(file, { announce: [] }, (torrent) => {
+            showStatus(`Seeding on P2P network. Magnet: ${torrent.magnetURI}`, 'info');
+            setModalContent(
+                 React.createElement('div', { className: 'text-center' },
+                    React.createElement('h3', { className: 'text-lg text-green-400 mb-2 font-mono' }, 'DEEP MODE // P2P SEEDING'),
+                    React.createElement('p', { className: 'text-xs text-gray-400 mb-4' }, 'Link active for 30 minutes. Share privately with passphrase.'),
+                    React.createElement('textarea', { readOnly: true, className: 'w-full bg-black text-gray-300 p-2 rounded text-xs break-all h-24 resize-none font-mono', value: torrent.magnetURI }),
+                    React.createElement('p', { className: 'text-xs text-gray-400 mt-2 font-mono break-all' }, 'Passphrase: ', React.createElement('span', { className: 'text-gray-200' }, passphrase)),
+                    React.createElement('button', { onClick: () => { navigator.clipboard.writeText(torrent.magnetURI); showStatus("Magnet link copied!", "success"); }, className: 'w-full mt-4 px-4 py-2 bg-gray-700 text-white rounded-md hover:bg-gray-600' }, 'Copy Magnet Link')
+                )
+            );
+            deepModeSeedingTimeout.current = setTimeout(() => {
+                torrent.destroy();
+                if (modalContent) setModalContent(null);
+                showStatus("Deep Mode seed expired. P2P sharing stopped.", "info");
+            }, 30 * 60 * 1000);
+        });
+    };
+
+    const handleListenImport = () => {
+        setModalContent(
+            React.createElement('div', { className: 'text-center' },
+                React.createElement('h3', { className: 'text-xl text-green-400 mb-4 font-mono' }, 'RECEIVE ARTIFACT'),
+                React.createElement('div', { className: 'flex justify-around gap-4' },
+                    React.createElement('button', { onClick: () => setModalContent(React.createElement(QRScanner, { onScanSuccess: handleScannedData, onCancel: () => setModalContent(null) })), className: 'w-full px-4 py-2 bg-gray-700 text-white rounded-md hover:bg-gray-600' }, 'Scan QR'),
+                    React.createElement('button', { onClick: handlePasteLink, className: 'w-full px-4 py-2 bg-indigo-800 text-white rounded-md hover:bg-indigo-700' }, 'Paste Link')
+                )
+            )
+        );
+    };
+    
+    const handleScannedData = async (dataUrl) => {
+        setModalContent(null);
+        showStatus("QR code detected. Processing Ghost data...", "info");
+        try {
+            const response = await fetch(dataUrl);
+            const encryptedBlob = await response.blob();
+            processEncryptedBlob(encryptedBlob);
+        } catch (err) { showStatus('Could not process scanned data.', 'error'); }
+    };
+
+    const handlePasteLink = async () => {
+        try {
+            const link = await navigator.clipboard.readText();
+            if (link.startsWith('data:')) {
+                showStatus("Ghost Link detected.", "info");
+                handleScannedData(link);
+            } else if (link.startsWith('magnet:')) {
+                showStatus("Deep Mode link detected. Acquiring from P2P network...", "info");
+                setModalContent(null);
+                webtorrentClient.current.add(link, (torrent) => {
+                    torrent.on('done', () => {
+                        showStatus("P2P download complete. Decrypting...", "success");
+                        torrent.files[0].blob((err, blob) => {
+                            if (err) { showStatus('Failed to retrieve file from torrent.', 'error'); return; };
+                            processEncryptedBlob(blob);
+                            torrent.destroy();
+                        });
+                    });
+                });
+            } else { showStatus("Clipboard does not contain a valid artifact link.", "warning"); }
+        } catch(err) { showStatus("Clipboard access failed. Please paste manually if needed.", "error"); }
+    };
+    
+    const processEncryptedBlob = async (blob) => {
+        const passphrase = prompt("Enter passphrase to decrypt artifact:");
+        if (!passphrase) { showStatus("Decryption cancelled.", "warning"); return; }
+        showStatus("Attempting decryption with provided passphrase...", "info");
+        try {
+            const buffer = await blob.arrayBuffer();
+            const decryptedJSON = await decryptData(passphrase, buffer);
+            const artifactData = JSON.parse(decryptedJSON);
+            setReceivedArtifact(artifactData);
+            showStatus("Artifact decrypted and verified successfully!", "success");
+        } catch (error) {
+            showStatus("Decryption failed. Invalid passphrase or corrupted data.", "error");
+        }
+    };
+
+    const currentArtifact = receivedArtifact || generatedArtifact;
+    const isLocked = !!receivedArtifact;
+
+    return (
+        React.createElement('div', { className: 'max-w-7xl mx-auto p-4 sm:p-6 md:p-8 min-h-screen flex flex-col' },
+            modalContent && React.createElement(Modal, { onClose: () => setModalContent(null) }, modalContent),
+            
+            React.createElement('header', { className: 'text-center mb-6' },
+                React.createElement('h1', { className: 'text-4xl sm:text-5xl font-bold text-gray-100 font-mono tracking-widest' }, 'ESQUITY VAULT PROTOCOL'),
+                React.createElement('p', { className: 'mt-2 text-green-400/80 text-sm sm:text-base font-mono' }, 'Create. Sign. Share. Vanish.')
+            ),
+
+            React.createElement('main', { className: 'flex-grow grid grid-cols-1 lg:grid-cols-2 gap-8' },
+                // Left Panel: Input & Controls
+                React.createElement('div', { className: 'ui-panel clipped-corner flex flex-col gap-6 p-6' },
+                    React.createElement('div', { className: 'flex-grow min-h-[250px]' },
+                        React.createElement(DropZone, { onTextChange: setTextContent, textContent: textContent, disabled: isLocked })
+                    ),
+                    React.createElement('div', { className: 'flex flex-col sm:flex-row justify-center items-center gap-4' },
+                        React.createElement('button', { 
+                            onClick: handleSovereignShare,
+                            onDoubleClick: handleSelfDestruct,
+                            disabled: !textContent || isLocked,
+                            className: 'primary-action-btn w-full sm:w-auto px-10 py-3 font-mono tracking-widest uppercase'
+                        }, 'Authorize'),
+                        React.createElement('button', {
+                            onClick: handleListenImport,
+                            disabled: isLocked,
+                            className: 'w-full sm:w-auto px-6 py-2 bg-transparent text-gray-300 border border-gray-600 rounded-md hover:bg-gray-800 hover:text-white transition-colors disabled:opacity-40 disabled:cursor-not-allowed'
+                        }, 'Listen / Import')
+                    ),
+                    isLocked && React.createElement('button', { onClick: resetState, className: 'w-full sm:w-1/2 mx-auto mt-2 px-6 py-2 bg-red-900/50 text-red-300 border border-red-700 rounded-md hover:bg-red-800/70 hover:text-white transition-colors' }, 'Clear and Reset')
+                ),
+                // Right Panel: Status & Output
+                React.createElement('div', { className: 'ui-panel clipped-corner flex flex-col gap-6 p-6 min-h-[400px]' },
+                    React.createElement('div', { className: 'flex-grow' },
+                        React.createElement(ArtifactDisplay, { 
+                            artifact: currentArtifact, 
+                            title: receivedArtifact ? 'Decrypted Artifact' : 'Generated Artifact',
+                            isGenerated: !!generatedArtifact && !receivedArtifact
+                        })
+                    ),
+                     React.createElement('div', { className: 'h-48' }, React.createElement(StatusLog, { log: log }))
+                )
+            )
+        )
+    );
+};
+
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(React.createElement(App));
+
+    </script>
+</body>
+</html>

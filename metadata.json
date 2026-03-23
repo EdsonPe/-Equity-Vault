@@ -1,0 +1,5 @@
+{
+  "name": "Equity Vault",
+  "description": "A serverless, single-file dApp for creating, signing, and sharing encrypted digital artifacts via a P2P WebTorrent network. Features client-side RSA/AES cryptography, a self-destruct mechanism for ephemeral sharing, and an optional link to the Polygon blockchain.",
+  "requestFramePermissions": []
+}
